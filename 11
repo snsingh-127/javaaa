@@ -1,0 +1,130 @@
+import java.util.*;
+import org.springframework.context.annotation.*;
+import org.springframework.stereotype.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
+
+class Course {
+    private String name;
+    public Course(String name) { this.name = name; }
+    public String getName() { return name; }
+}
+
+class Student {
+    private Course course;
+    public Student(Course course) { this.course = course; }
+    public void showInfo() {
+        System.out.println("Student enrolled in course: " + course.getName());
+    }
+}
+
+@Configuration
+class AppConfig {
+    @Bean
+    public Course course() {
+        return new Course("Spring and Hibernate Integration");
+    }
+    @Bean
+    public Student student() {
+        return new Student(course());
+    }
+}
+
+class StudentEntity {
+    private int id;
+    private String name;
+    private String course;
+    public StudentEntity(int id, String name, String course) {
+        this.id = id; this.name = name; this.course = course;
+    }
+    public int getId() { return id; }
+    public String getName() { return name; }
+    public String getCourse() { return course; }
+    public void setCourse(String course) { this.course = course; }
+}
+
+@Repository
+class StudentRepository {
+    private final Map<Integer, StudentEntity> db = new HashMap<>();
+    public void save(StudentEntity s) { db.put(s.getId(), s); }
+    public List<StudentEntity> findAll() { return new ArrayList<>(db.values()); }
+    public StudentEntity findById(int id) { return db.get(id); }
+    public void update(StudentEntity s) { db.put(s.getId(), s); }
+    public void delete(int id) { db.remove(id); }
+}
+
+class Account {
+    int id;
+    String holder;
+    double balance;
+    public Account(int id, String holder, double balance) {
+        this.id = id; this.holder = holder; this.balance = balance;
+    }
+}
+
+@Repository
+class AccountRepository {
+    private final Map<Integer, Account> accounts = new HashMap<>();
+    public void addAccount(Account a) { accounts.put(a.id, a); }
+    public Account findById(int id) { return accounts.get(id); }
+    public void update(Account a) { accounts.put(a.id, a); }
+    public Collection<Account> findAll() { return accounts.values(); }
+}
+
+@Service
+class BankService {
+    @Autowired
+    private AccountRepository repo;
+    @Transactional
+    public void transfer(int fromId, int toId, double amount) {
+        Account from = repo.findById(fromId);
+        Account to = repo.findById(toId);
+        if (from == null || to == null) throw new RuntimeException("Account not found!");
+        if (from.balance < amount) throw new RuntimeException("Insufficient balance!");
+        from.balance -= amount;
+        to.balance += amount;
+        repo.update(from);
+        repo.update(to);
+        System.out.println("Transferred ₹" + amount + " from " + from.holder + " to " + to.holder);
+    }
+}
+
+@Configuration
+@ComponentScan(basePackages = "com.example")
+class BankConfig {
+    @Bean
+    public AccountRepository accountRepository() { return new AccountRepository(); }
+    @Bean
+    public BankService bankService() { return new BankService(); }
+}
+
+public class MainDemo {
+    public static void main(String[] args) {
+        System.out.println("=== Spring Dependency Injection Demo ===");
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(AppConfig.class);
+        Student student = ctx.getBean(Student.class);
+        student.showInfo();
+
+        System.out.println("\n=== Hibernate-like CRUD Demo ===");
+        StudentRepository repo = new StudentRepository();
+        repo.save(new StudentEntity(1, "Sneha", "Spring Boot"));
+        repo.save(new StudentEntity(2, "Riya", "Hibernate ORM"));
+        System.out.println("All Students:");
+        repo.findAll().forEach(s -> System.out.println(s.getId() + " - " + s.getName() + " - " + s.getCourse()));
+        repo.update(new StudentEntity(1, "Sneha", "Spring + Hibernate"));
+        System.out.println("Updated Student 1: " + repo.findById(1).getCourse());
+        repo.delete(2);
+        System.out.println("Remaining Students: " + repo.findAll().size());
+
+        System.out.println("\n=== Transaction Management Demo ===");
+        AnnotationConfigApplicationContext bankCtx = new AnnotationConfigApplicationContext(BankConfig.class);
+        AccountRepository accRepo = bankCtx.getBean(AccountRepository.class);
+        BankService bankService = bankCtx.getBean(BankService.class);
+        accRepo.addAccount(new Account(1, "Sneha", 2000));
+        accRepo.addAccount(new Account(2, "Riya", 1500));
+        bankService.transfer(1, 2, 500);
+        for (Account a : accRepo.findAll()) System.out.println(a.holder + " - Balance: ₹" + a.balance);
+        ctx.close();
+        bankCtx.close();
+    }
+}
